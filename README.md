@@ -89,6 +89,7 @@ You also get a small status line under the prompt, for example `✻ Opus 5.5 · 
 - The usage endpoint is not a public, documented API. Anthropic can change it at any time, which could break the Limits tab until ClaudeMeter is updated. The Activity tab does not depend on it.
 - The endpoint is rate-limited, which is why ClaudeMeter checks every 3 minutes instead of continuously. If it does get limited, the panel keeps your last numbers and retries.
 - Logs: `~/Library/Logs/ClaudeMeter/`.
+- Want a different icon? Put a PNG at `assets/local/icon.png` (git-ignored) and restart ClaudeMeter.
 
 ## License
 

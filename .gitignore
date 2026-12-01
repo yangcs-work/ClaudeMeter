@@ -7,3 +7,6 @@ __pycache__/
 # Local-only extras (never publish)
 local_extras.py
 com.claudemeter.plist
+
+# Local-only icon override (e.g. your own logo); never published
+assets/local/

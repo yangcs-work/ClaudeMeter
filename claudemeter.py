@@ -36,6 +36,9 @@ W, H = 300, 320          # H is only the initial height; the page reports its re
 HERE = os.path.dirname(os.path.abspath(__file__))
 ICON_PATH = os.path.join(HERE, 'assets', 'menubar-icon.png')   # template image (adapts to light/dark menubar)
 APP_ICON_PATH = os.path.join(HERE, 'assets', 'app-icon.png')
+LOCAL_ICON = os.path.join(HERE, 'assets', 'local', 'icon.png')   # optional, git-ignored override
+if os.path.exists(LOCAL_ICON):
+    ICON_PATH = APP_ICON_PATH = LOCAL_ICON
 CONFIG_PATH = os.path.expanduser('~/Library/Application Support/ClaudeMeter/config.json')
 THEMES = ('auto', 'claude-light', 'claude-dark', 'vivid', 'mono', 'mono-color', 'glass', 'ascii')
 DEFAULT_THEME = 'auto'
@@ -1215,8 +1218,8 @@ class AppDelegate(NSObject):
         btn = self._item.button()
         if os.path.exists(ICON_PATH):
             icon = NSImage.alloc().initWithContentsOfFile_(ICON_PATH)
-            icon.setSize_((18, 18))
-            icon.setTemplate_(True)
+            icon.setSize_((16, 16) if ICON_PATH == LOCAL_ICON else (18, 18))
+            icon.setTemplate_(ICON_PATH != LOCAL_ICON)   # the bundled gauge adapts to light/dark menubars
             btn.setImage_(icon)
         btn.setTitle_(' —')
         btn.setAction_('onStatusClick:')
