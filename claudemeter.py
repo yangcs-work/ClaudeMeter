@@ -21,7 +21,7 @@ from AppKit import (
     NSColor, NSScreen, NSFloatingWindowLevel,
     NSEvent, NSLeftMouseDown, NSRightMouseDown,
     NSImage, NSVisualEffectView, NSAnimationContext,
-    NSAppearance, NSWorkspace,
+    NSAppearance, NSWorkspace, NSPanel,
 )
 from Foundation import NSObject, NSTimer, NSOperationQueue, NSMakeRect, NSURL
 from WebKit import WKWebView, WKWebViewConfiguration
@@ -112,6 +112,7 @@ MATERIAL_LIGHT   = 6    # popover: light frosted glass (Liquid Glass theme)
 BLENDING_BEHIND  = 0
 STATE_ACTIVE     = 1
 RESIZE_WH        = 2 | 16   # NSViewWidthSizable | NSViewHeightSizable
+NONACTIVATING_PANEL = 1 << 7  # NSWindowStyleMaskNonactivatingPanel
 
 HTML = r"""<!DOCTYPE html>
 <html>
@@ -281,14 +282,13 @@ html.claude .stat-v { font-family: ui-serif, "New York", Georgia, serif; font-we
 .heat-title { font-size: 11px; font-weight: 600; color: var(--label2); }
 .heat-legend { display: flex; align-items: center; gap: 3px; font-size: 9.5px; color: var(--label3); }
 .heat-legend i { width: 9px; height: 9px; border-radius: 2px; display: block; }
-.heat-grid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 1fr); gap: 3px; }
-.hc { aspect-ratio: 1; border-radius: 3px; background: var(--fill2); cursor: pointer; transition: transform .1s; }
-.hc:hover { transform: scale(1.25); }
+.heat-grid { display: grid; grid-auto-flow: column; grid-template-columns: repeat(13, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); gap: 3px; }
+.hc { aspect-ratio: 1 / 1; width: 100%; min-width: 0; border-radius: 3px; background: var(--fill2); cursor: pointer; transition: transform .1s; }
 .hc.empty { cursor: default; visibility: hidden; }
 .hc.today { box-shadow: 0 0 0 1px var(--label2); }
 .hc.sel { box-shadow: 0 0 0 1.5px var(--label); }
 html.mono .hc, html.ascii .hc { border-radius: 0; }
-.heat-months { display: grid; grid-auto-flow: column; gap: 3px; font-size: 9px; color: var(--label3); margin-bottom: 3px; height: 11px; }
+.heat-months { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 3px; white-space: nowrap; font-size: 9px; color: var(--label3); margin-bottom: 3px; height: 11px; }
 .models { padding: 4px 12px; margin-top: 8px; }
 .mrow { padding: 8px 0; }
 .mrow + .mrow { border-top: 0.5px solid var(--sep); }
@@ -313,6 +313,69 @@ html.claude .dayv-big { font-family: ui-serif, "New York", Georgia, serif; font-
 .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 11.5px; }
 .kv div { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 0.5px solid var(--sep); }
 .kv span:last-child { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ══ Interaction: tooltip, focus, hover/press ══════════════════════════ */
+.tip { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; min-width: 96px; max-width: 220px;
+  padding: 8px 10px; border-radius: 10px; font-size: 11px; line-height: 1.35;
+  color: #fff; background: rgba(28,28,30,0.92); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.28), inset 0 0 0 0.5px rgba(255,255,255,0.12);
+  opacity: 0; transform: translate(-999px, -999px); transition: opacity .12s ease-out; }
+.tip.on { opacity: 1; }
+.tip-k { display: flex; align-items: center; gap: 6px; font-weight: 600; color: rgba(255,255,255,0.75); }
+.tip-k i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.tip-v { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; margin: 2px 0 1px; font-variant-numeric: tabular-nums; }
+.tip-v small { font-size: 12px; opacity: .7; margin-left: 1px; }
+.tip-s { color: rgba(255,255,255,0.62); }
+.tip-row { display: flex; justify-content: space-between; gap: 12px; color: rgba(255,255,255,0.7); }
+.tip-row b { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip-date { font-weight: 600; margin-bottom: 4px; }
+html.mono .tip, html.ascii .tip { border-radius: 2px; }
+html.ascii .tip { background: #0b0b0a; box-shadow: inset 0 0 0 1px #D97757; font-family: Menlo, monospace; }
+html.claude-light .tip, html.claude-dark .tip { background: rgba(38,38,36,0.94); }
+
+/* rings: focus one, dim the rest */
+.rings .ring { transition: opacity .18s ease-out; cursor: pointer; }
+.rings.focus .ring { opacity: .22; }
+.rings.focus .ring.on { opacity: 1; }
+.rings .ring.on .arc { filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 40%, transparent)); }
+.lg { transition: opacity .18s ease-out; cursor: default; }
+.hero.focus .lg { opacity: .3; }
+.hero.focus .lg.on { opacity: 1; }
+
+/* heatmap */
+.heat-grid.focus .hc:not(.hover):not(.empty) { opacity: .55; }
+.hc { transition: transform .1s ease-out, opacity .15s ease-out; }
+.hc.hover { transform: scale(1.3); box-shadow: 0 0 0 1.5px var(--label); z-index: 1; position: relative; }
+
+/* model bars */
+.mbar { height: 8px; cursor: default; }
+.mbar i { transition: opacity .15s ease-out; }
+.mbar.focus i:not(.hover) { opacity: .3; }
+
+/* hover / press on everything clickable */
+button { cursor: pointer; }
+button:focus-visible, .hc:focus-visible { outline: 2px solid var(--c0a); outline-offset: 2px; }
+.seg button:not(.on):hover { background: var(--fill); color: var(--label); }
+.seg button:active { transform: scale(0.96); }
+.back:active, .dayv-nav button:active, .retry:active { transform: scale(0.94); }
+.dayv-nav button:hover:not(:disabled) { background: var(--fill2); color: var(--label); }
+.retry:hover { background: var(--fill2); }
+.tile { transition: transform .18s cubic-bezier(.22,1,.36,1), box-shadow .18s ease-out, filter .18s; }
+.tile:hover { transform: translateY(-2px); filter: brightness(1.04); }
+.stat { transition: background .15s, transform .18s cubic-bezier(.22,1,.36,1); }
+.stat:hover { transform: translateY(-1px); background: var(--fill2); }
+html.mono .stat:hover { background: #f4f4f4; } html.ascii .stat:hover { background: rgba(217,119,87,0.08); }
+html.claude-light .stat:hover { background: #fff; box-shadow: inset 0 0 0 0.5px var(--edge), 0 4px 12px rgba(20,20,19,0.06); }
+.card.foot, .mrow { transition: background .15s; }
+.theme .sw { transition: box-shadow .15s, transform .18s cubic-bezier(.22,1,.36,1); }
+.theme:hover .sw { transform: translateY(-2px); box-shadow: inset 0 0 0 0.5px rgba(128,128,128,0.35), 0 6px 16px rgba(0,0,0,0.12); }
+.theme.on:hover .sw { box-shadow: 0 0 0 2px var(--accent, #0A84FF), 0 6px 16px rgba(0,0,0,0.12); }
+.icon-btn:hover svg { transform: scale(1.08); } .icon-btn svg { transition: transform .15s ease-out; }
+#refresh:hover svg { transform: rotate(30deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tile:hover, .stat:hover, .theme:hover .sw, .hc.hover { transform: none; }
+}
 
 /* ══ Claude themes ══════════════════════════════════════════════════════ */
 html.claude-dark {
@@ -527,6 +590,7 @@ html.claude .check { background: #D97757; }
 </style>
 </head>
 <body>
+<div class="tip" id="tip"></div>
 <div class="root" id="root">
   <div class="header" id="main-head">
     <div class="logo"></div>
@@ -634,9 +698,9 @@ function buildRings(n) {
     const c = 2 * Math.PI * r;
     defs += `<linearGradient id="g${i}" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="var(--c${i}b)"/><stop offset="1" stop-color="var(--c${i}a)"/></linearGradient>`;
-    body += `<circle cx="56" cy="56" r="${r}" stroke="var(--c${i}a)" stroke-width="${STROKE}" opacity=".2"/>
+    body += `<g class="ring" data-ring="${i}"><circle cx="56" cy="56" r="${r}" stroke="var(--c${i}a)" stroke-width="${STROKE}" opacity=".2"/>
       <circle class="arc" id="arc${i}" cx="56" cy="56" r="${r}" stroke="url(#g${i})" stroke-width="${STROKE}"
-        stroke-dasharray="${c}" stroke-dashoffset="${c}" data-c="${c}" transform="rotate(-90 56 56)"/>`;
+        stroke-dasharray="${c}" stroke-dashoffset="${c}" data-c="${c}" transform="rotate(-90 56 56)"/></g>`;
   }
   svg.innerHTML = defs + '</defs>' + body;
 }
@@ -667,8 +731,9 @@ function update(d) {
     arc.style.opacity = p === 0 ? 0 : 1;
   }));
 
+  curLimits = limits;
   const lgItem = (l, i) => `
-    <div>
+    <div class="lg" data-ring="${i}">
       <div class="lg-top">
         <span class="lg-name">${esc(l.label.replace('Weekly · ', ''))}</span>
         <span class="lg-val num ${esc(l.severity)}" style="color:var(--c${i}t)">${Math.round(l.pct)}<small>%</small></span>
@@ -851,6 +916,7 @@ function setRange(v) { actRange = v; renderActivity(); }
 function setSrc(v) { actSrc = v; renderActivity(); }
 
 function renderActivity() {
+  clearHover();
   const foot = document.getElementById('act-foot');
   if (!act) { foot.textContent = 'Reading your Claude Code logs…'; reportHeight(); return; }
   segButtons(document.getElementById('rng'), [['7', '7D'], ['30', '30D'], ['all', 'All']], actRange, 'setRange');
@@ -885,7 +951,7 @@ function modelRows(m) {
     .map(([mod, v]) => {
       const tot = v[0] + v[1] + v[2] + v[3] || 1;
       return `<div class="mrow"><div class="mtop"><span class="mname">${esc(modelName(mod))}</span><span class="mtot">${fmtN(tot)}</span></div>
-        <div class="mbar">${v.map((x, i) => `<i style="width:${x / tot * 100}%;background:${KC[i]}"></i>`).join('')}</div>
+        <div class="mbar">${v.map((x, i) => `<i data-seg="${KN[i]}|${fmtN(x)}|${(x / tot * 100).toFixed(x / tot < .01 ? 2 : 0)}|${KC[i]}" style="width:${x / tot * 100}%;background:${KC[i]}"></i>`).join('')}</div>
         <div class="mleg">${v.map((x, i) => `<span style="--k:${KC[i]}">${KN[i]} <b>${fmtN(x)}</b></span>`).join('')}</div></div>`;
     }).join('');
 }
@@ -908,7 +974,7 @@ function renderHeat() {
     const k = dayKey(d), future = d > today;
     if (i % 7 === 0) months.push(d.getDate() <= 7 ? d.toLocaleString('en', {month: 'short'}) : '');
     cells.push(future ? '<div class="hc empty"></div>'
-      : `<div class="hc${k === dayKey(today) ? ' today' : ''}" title="${k} · ${vals[k]} messages" style="background:${HEAT[heatLevel(vals[k], max)]}" onclick="openDay('${k}')"></div>`);
+      : `<div class="hc${k === dayKey(today) ? ' today' : ''}" data-k="${k}" style="background:${HEAT[heatLevel(vals[k], max)]}" onclick="openDay('${k}')"></div>`);
   }
   document.getElementById('heat').innerHTML = cells.join('');
   document.getElementById('heat-months').innerHTML = months.map(m => `<span>${m}</span>`).join('');
@@ -940,6 +1006,89 @@ function renderDay() {
     </div>
     <div class="models" style="padding:0;margin-top:6px">${modelRows(t.m)}</div>`;
 }
+
+
+/* ── Hover interactions ── */
+let curLimits = [];
+const tipEl = () => document.getElementById('tip');
+function showTip(html, e) {
+  const t = tipEl();
+  if (t.dataset.html !== html) { t.innerHTML = html; t.dataset.html = html; }
+  t.classList.add('on');
+  const r = t.getBoundingClientRect(), W = document.getElementById('root').offsetWidth || window.innerWidth;
+  let x = e.clientX + 14, y = e.clientY - r.height - 12;
+  if (x + r.width > W - 6) x = Math.max(6, e.clientX - r.width - 14);
+  if (y < 6) y = e.clientY + 18;
+  t.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+function hideTip() { tipEl().classList.remove('on'); }
+
+function focusRing(i) {
+  const svg = document.getElementById('rings'), hero = document.querySelector('.hero');
+  svg.classList.toggle('focus', i !== null); hero.classList.toggle('focus', i !== null);
+  document.querySelectorAll('[data-ring]').forEach(el => el.classList.toggle('on', i !== null && +el.dataset.ring === i));
+}
+function ringTip(i) {
+  const l = curLimits[i]; if (!l) return '';
+  const p = Math.round(l.pct), left = Math.max(0, 100 - p);
+  return `<div class="tip-k"><i style="background:var(--c${i}a)"></i>${esc(l.label)}</div>
+    <div class="tip-v">${p}<small>% used</small></div>
+    <div class="tip-s">${left}% left · resets ${esc(l.reset)}</div>`;
+}
+function heatTip(k) {
+  const t = sumDays([k]), d = new Date(k + 'T12:00');
+  const date = d.toLocaleDateString('en', {weekday: 'short', day: 'numeric', month: 'short'});
+  if (!t.u && !t.a) return `<div class="tip-date">${date}</div><div class="tip-s">No activity</div>`;
+  return `<div class="tip-date">${date}</div>
+    <div class="tip-row"><span>Your messages</span><b>${t.u}</b></div>
+    <div class="tip-row"><span>Claude replies</span><b>${t.a}</b></div>
+    <div class="tip-row"><span>Tokens</span><b>${fmtN(tokIO(t))}</b></div>
+    <div class="tip-row"><span>With cache</span><b>${fmtN(tokAll(t))}</b></div>
+    <div class="tip-row"><span>Sessions</span><b>${t.s.size}</b></div>
+    <div class="tip-s" style="margin-top:4px">Click for details</div>`;
+}
+let hovered = null;
+function clearHover() {
+  if (!hovered && !tipEl().classList.contains('on')) return;
+  focusRing(null);
+  document.querySelectorAll('.hc.hover, .mbar i.hover').forEach(el => el.classList.remove('hover'));
+  document.querySelectorAll('.heat-grid.focus, .mbar.focus').forEach(el => el.classList.remove('focus'));
+  hideTip(); hovered = null;
+}
+document.addEventListener('pointermove', e => {
+  const ring = e.target.closest && e.target.closest('[data-ring]');
+  if (ring) {
+    const i = +ring.dataset.ring;
+    if (hovered !== ring) { clearHover(); hovered = ring; focusRing(i); }
+    showTip(ringTip(i), e); return;
+  }
+  const cell = e.target.closest && e.target.closest('.hc[data-k]');
+  if (cell) {
+    if (hovered !== cell) { clearHover(); hovered = cell; cell.classList.add('hover'); cell.parentElement.classList.add('focus'); }
+    showTip(heatTip(cell.dataset.k), e); return;
+  }
+  const seg = e.target.closest && e.target.closest('[data-seg]');
+  if (seg) {
+    if (hovered !== seg) { clearHover(); hovered = seg; seg.classList.add('hover'); seg.parentElement.classList.add('focus'); }
+    const [name, val, pct, col] = seg.dataset.seg.split('|');
+    showTip(`<div class="tip-k"><i style="background:${col}"></i>${name}</div><div class="tip-v">${val}</div><div class="tip-s">${pct}% of this model's tokens</div>`, e);
+    return;
+  }
+  // pointer is in a gap inside the same group (between squares, rings or bar segments): keep state, just follow
+  const GROUP = '.heat-grid, .rings, .mbar';
+  const grp = e.target.closest && e.target.closest(GROUP);
+  if (hovered && grp && hovered.closest && hovered.closest(GROUP) === grp) {
+    if (document.contains(hovered)) { tipEl().classList.contains('on') && showTip(tipEl().dataset.html, e); return; }
+  }
+  clearHover();
+});
+document.addEventListener('pointerleave', clearHover);
+document.documentElement.addEventListener('mouseleave', clearHover);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (actDay) closeDay(); else post('close', ''); }
+  if (actDay && e.key === 'ArrowLeft') shiftDay(-1);
+  if (actDay && e.key === 'ArrowRight' && actDay !== dayKey(new Date())) shiftDay(1);
+});
 
 /* ── Themes & settings ── */
 const THEMES = [
@@ -1166,6 +1315,13 @@ def fetch_usage(token):
 
 # ── JS → Python bridge ────────────────────────────────────────────────────────
 
+class KeyPanel(NSPanel):
+    """Non-activating panel that can become key without stealing focus from your current app.
+    WebKit only delivers hover (mouse-moved) events to the key window."""
+    def canBecomeKeyWindow(self):
+        return True
+
+
 class ScriptHandler(NSObject):
     def initWithDelegate_(self, delegate):
         self = objc.super(ScriptHandler, self).init()
@@ -1182,6 +1338,8 @@ class ScriptHandler(NSObject):
             self._delegate.triggerActivity()
         elif name == 'setTheme':
             self._delegate.setTheme(str(message.body()))
+        elif name == 'close':
+            self._delegate.hidePanel()
         elif name == 'open':
             url = str(message.body())
             if url.startswith('https://claude.ai/'):
@@ -1234,9 +1392,11 @@ class AppDelegate(NSObject):
     # ── Panel ─────────────────────────────────────────────────────────────────
 
     def _setupPanel(self):
-        self._panel = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            NSMakeRect(0, 0, W, H), NSWindowStyleMaskBorderless, NSBackingStoreBuffered, False,
+        self._panel = KeyPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            NSMakeRect(0, 0, W, H), NSWindowStyleMaskBorderless | NONACTIVATING_PANEL, NSBackingStoreBuffered, False,
         )
+        self._panel.setHidesOnDeactivate_(False)
+        self._panel.setBecomesKeyOnlyIfNeeded_(False)
         self._panel.setLevel_(NSFloatingWindowLevel)
         self._panel.setOpaque_(False)
         self._panel.setBackgroundColor_(NSColor.clearColor())
@@ -1260,6 +1420,7 @@ class AppDelegate(NSObject):
         ucc.addScriptMessageHandler_name_(self._bridge, 'open')
         ucc.addScriptMessageHandler_name_(self._bridge, 'setTheme')
         ucc.addScriptMessageHandler_name_(self._bridge, 'activity')
+        ucc.addScriptMessageHandler_name_(self._bridge, 'close')
 
         self._wv = WKWebView.alloc().initWithFrame_configuration_(NSMakeRect(0, 0, W, H), cfg)
         self._wv.setValue_forKey_(False, 'drawsBackground')
@@ -1327,7 +1488,8 @@ class AppDelegate(NSObject):
         x = max(8, min(cx - W / 2, sf.size.width - W - 8))
         self._panel.setFrame_display_(NSMakeRect(x, top - self._height, W, self._height), True)
         self._panel.setAlphaValue_(0.0)
-        self._panel.orderFrontRegardless()
+        self._panel.setAcceptsMouseMovedEvents_(True)
+        self._panel.makeKeyAndOrderFront_(None)
         NSAnimationContext.beginGrouping()
         NSAnimationContext.currentContext().setDuration_(0.14)
         self._panel.animator().setAlphaValue_(1.0)
