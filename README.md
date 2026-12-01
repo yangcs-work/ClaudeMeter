@@ -22,6 +22,14 @@
 - A 13-week heatmap; tap a day to see that day's tokens, messages, replies, sessions and models
 - Per-model token breakdown (input, output, cache read, cache write)
 
+**Hover for details**
+- Point at a ring (or its label) to bring it forward, dim the others, and see how much is used and left, and when it resets
+- Point at a heatmap square for that day's messages, Claude replies, tokens and sessions; click it to open the day
+- Point at a model's token bar to see each part (input, output, cache read, cache write) and its share
+- Keyboard: `Esc` closes the panel (or the day view); `←` / `→` step through days
+
+<p align="center"><img src="docs/hover.png" width="860" alt="Hover tooltips on the rings, heatmap and model bars"></p>
+
 **Eight themes** in Settings: Claude Auto / Light / Dark, Vivid, Mono, Mono Color, Liquid Glass and ASCII.
 
 <p align="center"><img src="docs/themes.png" width="860" alt="Themes"></p>
