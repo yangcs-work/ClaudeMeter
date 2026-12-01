@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+*.log
+
+# Local-only extras (never publish)
+local_extras.py
+com.claudemeter.plist
