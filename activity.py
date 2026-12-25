@@ -9,17 +9,22 @@ Per local day and per source (VS Code / CLI / Desktop) we keep:
   a   Claude replies (unique assistant message ids, main thread)
   h   activity by hour (u + a), 24 buckets
   m   tokens per model: [input, output, cache_read, cache_write]
+  p   the same tokens for pricing, per model and price multiplier ("model|1"):
+      [input, output, cache_read, cache_write_5m, cache_write_1h]
   s   session ids with conversation that day
 Subagent (sidechain) records add tokens only.
+scan() also returns c: USD per model at API prices (None = no known price).
 """
 import json
 import os
 import time
 from datetime import datetime
 
+import pricing
+
 PROJECTS = os.path.expanduser('~/.claude/projects')
 CACHE_PATH = os.path.expanduser('~/Library/Application Support/ClaudeMeter/activity-cache.json')
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 SOURCES = {'cli': 'cli', 'sdk-cli': 'cli', 'claude-vscode': 'vscode', 'claude-desktop': 'desktop'}
 
@@ -53,7 +58,35 @@ def _local_day_hour(ts):
 
 def _bucket(days, day, src):
     d = days.setdefault(day, {})
-    return d.setdefault(src, {'u': 0, 'a': 0, 'h': [0] * 24, 'm': {}, 's': []})
+    return d.setdefault(src, {'u': 0, 'a': 0, 'h': [0] * 24, 'm': {}, 'p': {}, 's': []})
+
+
+def _add(total, values):
+    for i, x in enumerate(values):
+        total[i] += x
+
+
+def _costs(m, p, share_1h):
+    """USD per model for one day and source."""
+    costs = {}
+    for model, t in m.items():
+        usd, left = 0.0, list(t)
+        for key, v in p.items():
+            name, times = key.rsplit('|', 1)
+            if name != model:
+                continue
+            c = pricing.cost(model, *v)
+            usd = None if c is None else usd + c * int(times)
+            if usd is None:
+                break
+            _add(left, (-v[0], -v[1], -v[2], -v[3] - v[4]))
+        if usd is not None and any(left):
+            # counted by an older version whose logs are gone: cache-write type unknown, use this model's usual mix
+            w1h = left[3] * share_1h.get(model, 0)
+            c = pricing.cost(model, left[0], left[1], left[2], left[3] - w1h, w1h)
+            usd = None if c is None else usd + c
+        costs[model] = usd
+    return costs
 
 
 def _parse_from(path, offset, state):
@@ -100,10 +133,14 @@ def _parse_from(path, offset, state):
                 seen_set.discard(seen.pop(0))
             b = _bucket(days, day, src)
             t = b['m'].setdefault(model, [0, 0, 0, 0])
-            t[0] += int(usage.get('input_tokens') or 0)
-            t[1] += int(usage.get('output_tokens') or 0)
-            t[2] += int(usage.get('cache_read_input_tokens') or 0)
-            t[3] += int(usage.get('cache_creation_input_tokens') or 0)
+            inp = int(usage.get('input_tokens') or 0)
+            out = int(usage.get('output_tokens') or 0)
+            read = int(usage.get('cache_read_input_tokens') or 0)
+            write = int(usage.get('cache_creation_input_tokens') or 0)
+            w1h = min(write, int((usage.get('cache_creation') or {}).get('ephemeral_1h_input_tokens') or 0))
+            _add(t, (inp, out, read, write))
+            times = pricing.multiplier(model, inp + read + write, usage.get('speed'))
+            _add(b['p'].setdefault(f'{model}|{times}', [0] * 5), (inp, out, read, write - w1h, w1h))
             if not rec.get('isSidechain'):
                 b['a'] += 1
                 b['h'][hour] += 1
@@ -116,6 +153,9 @@ def _load_cache():
     try:
         with open(CACHE_PATH) as f:
             c = json.load(f)
+        if c.get('v') == 1:                   # re-read logs we still have, keep counts of deleted ones
+            c['files'] = {p: st for p, st in c['files'].items() if not os.path.exists(p)}
+            c['v'] = CACHE_VERSION
         if c.get('v') == CACHE_VERSION:
             return c
     except (OSError, ValueError):
@@ -155,7 +195,7 @@ def scan():
                 except OSError:
                     continue
     # Claude Code deletes old logs; keep what we already counted so history survives cleanup
-    merged = {}
+    merged, writes = {}, {}
     for path, st in files.items():
         for day, by_src in st['days'].items():
             for src, b in by_src.items():
@@ -164,12 +204,18 @@ def scan():
                 m['a'] += b['a']
                 m['h'] = [x + y for x, y in zip(m['h'], b['h'])]
                 for model, t in b['m'].items():
-                    mt = m['m'].setdefault(model, [0, 0, 0, 0])
-                    for i in range(4):
-                        mt[i] += t[i]
+                    _add(m['m'].setdefault(model, [0, 0, 0, 0]), t)
+                for key, t in b.get('p', {}).items():
+                    _add(m['p'].setdefault(key, [0] * 5), t)
+                    w = writes.setdefault(key.rsplit('|', 1)[0], [0, 0])
+                    _add(w, t[3:])
                 for sid in b['s']:
                     if sid not in m['s']:
                         m['s'].append(sid)
+    share_1h = {model: w[1] / sum(w) for model, w in writes.items() if sum(w)}
+    for by_src in merged.values():
+        for b in by_src.values():
+            b['c'] = _costs(b['m'], b.pop('p'), share_1h)
     cache['scanned'] = time.time()
     try:
         _save_cache(cache)

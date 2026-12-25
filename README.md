@@ -18,6 +18,7 @@
 
 **Activity tab** (read from Claude Code's logs on your Mac)
 - Sessions, tokens (input + output), all tokens including cache, active days, peak hour and top model
+- **Cost at API prices**: what the same tokens would cost on the Claude API, in total, per day and per model. It is an equivalent for comparison, not a bill
 - 7-day / 30-day / all-time ranges, and a filter by where you used Claude Code (VS Code, terminal, desktop app)
 - A 13-week heatmap; tap a day to see that day's tokens, messages, replies, sessions and models
 - Per-model token breakdown (input, output, cache read, cache write)
@@ -96,6 +97,7 @@ You also get a small status line under the prompt, for example `✻ Opus 5.5 · 
 
 - The usage endpoint is not a public, documented API. Anthropic can change it at any time, which could break the Limits tab until ClaudeMeter is updated. The Activity tab does not depend on it.
 - The endpoint is rate-limited, which is why ClaudeMeter checks every 3 minutes instead of continuously. If it does get limited, the panel keeps your last numbers and retries.
+- API prices are a fixed table in `pricing.py`, taken from [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing). A model that is not in the table shows `—`, and totals that leave one out end in `+`.
 - Logs: `~/Library/Logs/ClaudeMeter/`.
 - Want a different icon? Put a PNG at `assets/local/icon.png` (git-ignored) and restart ClaudeMeter.
 

@@ -274,6 +274,8 @@ html.ascii .seg button.on { background: var(--acc); color: #141413; }
 html.mono .stat { border-radius: 3px; background: #fff; box-shadow: inset 0 0 0 1px #111; }
 html.glass .stat { background: linear-gradient(180deg, rgba(255,255,255,0.72), rgba(255,255,255,0.38)); box-shadow: var(--hl); border-radius: 14px; }
 html.ascii .stat { border-radius: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--sep); }
+.stat.wide { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+.stat.wide .stat-v { margin-top: 0; }
 .stat-k { font-size: 10px; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat-v { font-size: 17px; font-weight: 700; margin-top: 2px; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html.claude .stat-v { font-family: ui-serif, "New York", Georgia, serif; font-weight: 500; font-size: 19px; }
@@ -295,6 +297,7 @@ html.mono .hc, html.ascii .hc { border-radius: 0; }
 .mtop { display: flex; justify-content: space-between; font-size: 12px; }
 .mname { font-weight: 600; }
 .mtot { color: var(--label2); font-variant-numeric: tabular-nums; }
+.mtot b { color: var(--label); font-weight: 600; margin-left: 8px; }
 .mbar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 5px; background: var(--fill2); }
 .mbar i { display: block; height: 100%; }
 .mleg { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; font-size: 9.5px; color: var(--label3); }
@@ -309,6 +312,8 @@ html.mono .hc, html.ascii .hc { border-radius: 0; }
 .dayv-nav button:disabled { opacity: .3; }
 .dayv-big { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; }
 html.claude .dayv-big { font-family: ui-serif, "New York", Georgia, serif; font-weight: 500; }
+.dayv-top { display: flex; justify-content: space-between; }
+.dayv-top > :last-child { text-align: right; }
 .dayv-sub { font-size: 10.5px; color: var(--label2); margin-bottom: 8px; }
 .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 11.5px; }
 .kv div { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 0.5px solid var(--sep); }
@@ -877,7 +882,7 @@ function updateActivity(data) {
 }
 
 function sumDays(keys) {
-  const t = {u: 0, a: 0, h: Array(24).fill(0), m: {}, s: new Set(), days: 0};
+  const t = {u: 0, a: 0, h: Array(24).fill(0), m: {}, c: {}, s: new Set(), days: 0};
   keys.forEach(k => {
     const bySrc = act.days[k] || {};
     let any = false;
@@ -889,6 +894,9 @@ function sumDays(keys) {
         const r = t.m[mod] || (t.m[mod] = [0, 0, 0, 0]);
         v.forEach((x, i) => r[i] += x);
       });
+      Object.entries(b.c || {}).forEach(([mod, x]) => {     // null = no known price for this model
+        t.c[mod] = x == null || t.c[mod] === null ? null : (t.c[mod] || 0) + x;
+      });
       b.s.forEach(x => t.s.add(x));
       if (b.u + b.a > 0) any = true;
     });
@@ -898,6 +906,13 @@ function sumDays(keys) {
 }
 const tokIO = t => Object.values(t.m).reduce((n, v) => n + v[0] + v[1], 0);
 const tokAll = t => Object.values(t.m).reduce((n, v) => n + v[0] + v[1] + v[2] + v[3], 0);
+const fmtUSD = x => x == null ? '—' : x > 0 && x < .01 ? '<$0.01'
+  : '$' + x.toLocaleString('en-US', x >= 1000 ? {maximumFractionDigits: 0} : {minimumFractionDigits: 2, maximumFractionDigits: 2});
+function costText(t) {                               // "+" = some tokens have no known price
+  const v = Object.values(t.c), known = v.filter(x => x != null);
+  if (v.length && !known.length) return '—';
+  return fmtUSD(known.reduce((n, x) => n + x, 0)) + (known.length < v.length ? '+' : '');
+}
 const peak = t => { const mx = Math.max(...t.h); return mx > 0 ? t.h.indexOf(mx) : null; };
 const topModel = t => { const e = Object.entries(t.m).sort((a, b) => (b[1][0] + b[1][1]) - (a[1][0] + a[1][1]))[0]; return e ? modelName(e[0]) : '—'; };
 
@@ -935,22 +950,22 @@ function renderActivity() {
     const t = sumDays(rangeKeys());
     const tiles = [['Sessions', t.s.size], ['Tokens', fmtN(tokIO(t))], ['All tokens', fmtN(tokAll(t))],
                    ['Active days', t.days], ['Peak hour', fmtHour(peak(t))], ['Top model', topModel(t)]];
-    document.getElementById('ov').innerHTML = tiles.map(([k, v]) =>
+    document.getElementById('ov').innerHTML = `<div class="stat wide"><div class="stat-k">Cost at API prices</div><div class="stat-v">${esc(costText(t))}</div></div>` + tiles.map(([k, v]) =>
       `<div class="stat"><div class="stat-k">${k}</div><div class="stat-v">${esc(v)}</div></div>`).join('');
     renderHeat();
-    document.getElementById('models').innerHTML = modelRows(t.m) || '<div class="mrow" style="color:var(--label3);font-size:12px">No usage in this range</div>';
+    document.getElementById('models').innerHTML = modelRows(t) || '<div class="mrow" style="color:var(--label3);font-size:12px">No usage in this range</div>';
   }
   foot.textContent = `From your local Claude Code logs · ${Object.keys(act.days).length} days kept · scanned ${act.scanned}`;
   reportHeight();
 }
 
-function modelRows(m) {
+function modelRows({m, c}) {
   const KC = ['var(--c0a)', 'var(--c1a)', 'var(--c2a)', 'var(--c3a, #FF9F0A)'];
   const KN = ['Input', 'Output', 'Cache read', 'Cache write'];
   return Object.entries(m).sort((a, b) => (b[1][0] + b[1][1] + b[1][2] + b[1][3]) - (a[1][0] + a[1][1] + a[1][2] + a[1][3]))
     .map(([mod, v]) => {
       const tot = v[0] + v[1] + v[2] + v[3] || 1;
-      return `<div class="mrow"><div class="mtop"><span class="mname">${esc(modelName(mod))}</span><span class="mtot">${fmtN(tot)}</span></div>
+      return `<div class="mrow"><div class="mtop"><span class="mname">${esc(modelName(mod))}</span><span class="mtot">${fmtN(tot)}<b>${esc(fmtUSD(c[mod]))}</b></span></div>
         <div class="mbar">${v.map((x, i) => `<i data-seg="${KN[i]}|${fmtN(x)}|${(x / tot * 100).toFixed(x / tot < .01 ? 2 : 0)}|${KC[i]}" style="width:${x / tot * 100}%;background:${KC[i]}"></i>`).join('')}</div>
         <div class="mleg">${v.map((x, i) => `<span style="--k:${KC[i]}">${KN[i]} <b>${fmtN(x)}</b></span>`).join('')}</div></div>`;
     }).join('');
@@ -996,15 +1011,17 @@ function renderDay() {
       <span class="dayv-title">${d.toLocaleDateString('en', {weekday: 'short', day: 'numeric', month: 'short'})}</span>
       <span class="dayv-nav"><button onclick="shiftDay(-1)">◀</button><button onclick="shiftDay(1)" ${isToday ? 'disabled' : ''}>▶</button></span>
     </div>
-    <div class="dayv-big num">${fmtN(all)}</div>
-    <div class="dayv-sub">all tokens, including cache</div>
+    <div class="dayv-top">
+      <div><div class="dayv-big num">${fmtN(all)}</div><div class="dayv-sub">all tokens, including cache</div></div>
+      <div><div class="dayv-big num">${esc(costText(t))}</div><div class="dayv-sub">at API prices</div></div>
+    </div>
     <div class="kv">
       <div><span>Input</span><span>${fmtN(tot[0])}</span></div><div><span>Output</span><span>${fmtN(tot[1])}</span></div>
       <div><span>Cache read</span><span>${fmtN(tot[2])}</span></div><div><span>Cache write</span><span>${fmtN(tot[3])}</span></div>
       <div><span>Your messages</span><span>${t.u}</span></div><div><span>Claude replies</span><span>${t.a}</span></div>
       <div><span>Sessions</span><span>${t.s.size}</span></div><div><span>Peak hour</span><span>${fmtHour(peak(t))}</span></div>
     </div>
-    <div class="models" style="padding:0;margin-top:6px">${modelRows(t.m)}</div>`;
+    <div class="models" style="padding:0;margin-top:6px">${modelRows(t)}</div>`;
 }
 
 
@@ -1044,6 +1061,7 @@ function heatTip(k) {
     <div class="tip-row"><span>Claude replies</span><b>${t.a}</b></div>
     <div class="tip-row"><span>Tokens</span><b>${fmtN(tokIO(t))}</b></div>
     <div class="tip-row"><span>With cache</span><b>${fmtN(tokAll(t))}</b></div>
+    <div class="tip-row"><span>At API prices</span><b>${esc(costText(t))}</b></div>
     <div class="tip-row"><span>Sessions</span><b>${t.s.size}</b></div>
     <div class="tip-s" style="margin-top:4px">Click for details</div>`;
 }
